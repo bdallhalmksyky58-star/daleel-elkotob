@@ -29,6 +29,10 @@ button,input,select,textarea{font:inherit;color:inherit}
 .brandrow{display:flex;align-items:center;gap:11px;min-width:0}
 .hlogo{width:42px;height:42px;border-radius:13px;flex:0 0 auto;background:#4f3fd0;box-shadow:0 6px 16px rgba(20,10,60,.3)}
 .iconbtn{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.2);border:0;color:#fff;font-size:17px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.gvgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.gvrow{display:flex;align-items:center;gap:6px;background:#f7f7fc;border:1px solid #ebebf5;border-radius:11px;padding:5px 8px}
+.gvrow label{font-size:11.5px;color:#4a4870;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gvrow input{width:58px;flex:0 0 auto;text-align:center;padding:6px 4px;font-size:13px;border-radius:9px}
 .kindcard{display:flex;align-items:center;gap:13px;width:100%;text-align:right;background:#fff;border:1px solid #e6e6f2;border-radius:16px;padding:14px 14px;margin-top:10px;cursor:pointer;font-family:inherit;box-shadow:0 4px 14px rgba(28,28,80,.05)}
 .kindcard:active{background:#f7f6ff;border-color:#cfc6ff}
 .kindcard .kic{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,#5b4bdb,#8a6cf0);display:flex;align-items:center;justify-content:center;flex:0 0 auto;color:#fff}
@@ -237,7 +241,11 @@ window.FIREBASE_CONFIG={
 <script>
 'use strict';
 var CFG=window.FIREBASE_CONFIG||{};
-var DELIVERY=35,CUR="ج.م";
+var DEF_DELIVERY=35,CUR="ج.م";
+var STORE={deliveryDefault:DEF_DELIVERY,loaded:false};
+async function loadStore(){try{var d=await db.collection("config").doc("store").get();if(d.exists){var v=(d.data()||{}).deliveryDefault;if(v!=null&&isFinite(Number(v)))STORE.deliveryDefault=Number(v)}}catch(e){}STORE.loaded=true;return STORE}
+function delFee(b,gov){var d=(b&&b.delivery)||{},v;if(d.gov&&d.gov[gov]!=null&&d.gov[gov]!=="")v=d.gov[gov];else if(d.def!=null&&d.def!=="")v=d.def;else v=(STORE&&STORE.deliveryDefault!=null)?STORE.deliveryDefault:DEF_DELIVERY;v=Number(v);return (isFinite(v)&&v>=0)?v:DEF_DELIVERY}
+function delMin(b){var d=(b&&b.delivery)||{},m=null,i;if(d.gov)for(i in d.gov){var v=Number(d.gov[i]);if(isFinite(v)&&v>=0&&(m===null||v<m))m=v}var def=(d.def!=null&&d.def!=="")?Number(d.def):Number((STORE&&STORE.deliveryDefault!=null)?STORE.deliveryDefault:DEF_DELIVERY);if(!isFinite(def)||def<0)def=DEF_DELIVERY;return (m===null||def<m)?def:m}
 var auth=null,db=null,ME=null,P=null,BOOKS=[],BOOKS_AT=0;
 var S={view:"home",book:null,qty:1,order:null,q:"",pub:"all",tab:"books",busy:false,ret:"",canInstall:false,kindSel:""};
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -264,6 +272,7 @@ function boot(){
   document.getElementById("app").innerHTML=header()+'<div class="wrap"><div class="empty" style="margin-top:40px;text-align:center">بيتحمّل…</div></div>';
   firebase.initializeApp(CFG);
   auth=firebase.auth();db=firebase.firestore();
+  loadStore();
   auth.onAuthStateChanged(async function(u){
     ME=u||null;
     if(u){try{P=await ensureProfile(u)}catch(e){P=null;toast("مشكلة في تحميل الحساب")}}else{P=null}
@@ -405,15 +414,15 @@ async function viewBook(id){
   '<div class="wrap"><div class="book">'+coverHTML(b,"bcov")+
   '<div><h1 class="bt">'+esc(b.title)+'</h1><div class="ba">'+esc(b.author||"")+'</div><div class="tags">'+tags+'</div>'+
   (b.desc?'<div class="desc">'+esc(b.desc)+'</div>':'')+
-  '<div class="pbox"><div class="pv">'+money(b.price)+'</div><div class="pn">التوصيل '+money(DELIVERY)+'<br>الدفع عند الاستلام</div></div>'+
+  '<div class="pbox"><div class="pv">'+money(b.price)+'</div><div class="pn">+ توصيل حسب المحافظة<br>الدفع عند الاستلام</div></div>'+
   '<div class="steps"><b>إزاي تطلب</b><div class="st"><i>١</i>اختار الكتاب</div><div class="st"><i>٢</i>اكتب اسمك ورقمك والمحافظة</div><div class="st"><i>٣</i>بتدفع للمندوب عند الاستلام</div></div>'+
   '</div></div></div>'+
-  '<div class="ctabar"><div class="inner"><div class="tot"><span>الإجمالي</span><b>'+money(Number(b.price||0)+DELIVERY)+'</b></div>'+
+  '<div class="ctabar"><div class="inner"><div class="tot"><span>السعر</span><b>'+money(Number(b.price||0))+'</b></div>'+
   '<button class="btn" onclick="go(\'#/checkout/'+esc(b.id)+'\')">اشتري الكتاب</button></div></div>';
 }
 async function viewCheckout(id){
   if(!ME){S.ret="#/checkout/"+id;go("#/login");return ""}
-  await loadBooks();
+  await loadBooks();if(!STORE.loaded)await loadStore();
   var b=BOOKS.filter(function(x){return x.id===id})[0];
   if(!b)return header()+'<div class="wrap"><div class="empty" style="margin-top:20px">الكتاب مش موجود.</div></div>';
   var opts=GOVS.map(function(g){return '<option>'+esc(g)+'</option>'}).join("");
@@ -421,27 +430,31 @@ async function viewCheckout(id){
   '<div class="form"><h3>'+esc(b.title)+'</h3><div class="sub">'+esc(b.publisher||"")+' · '+money(b.price)+'</div>'+
   '<div class="fld"><label>الاسم بالكامل</label><input class="in" id="f_name" value="'+esc(P&&P.name||"")+'"></div>'+
   '<div class="fld"><label>رقم الموبايل</label><input class="in" id="f_phone" inputmode="numeric" maxlength="11" value="'+esc(P&&P.phone||"")+'"></div>'+
-  '<div class="fld"><label>المحافظة</label><select class="in" id="f_gov">'+opts+'</select></div>'+
+  '<div class="fld"><label>المحافظة</label><select class="in" id="f_gov" onchange="refreshSum()">'+opts+'</select></div>'+
   '<div class="fld"><label>العنوان بالتفصيل</label><textarea class="in" id="f_addr" placeholder="الشارع، رقم العمارة، الدور، علامة مميزة"></textarea></div>'+
   '<div class="two"><div class="fld"><label>الكمية</label><div class="qty"><button type="button" onclick="qtyStep(-1)">−</button><span id="qtyv">1</span><button type="button" onclick="qtyStep(1)">+</button></div></div>'+
   '<div class="fld"><label>ملاحظات (اختياري)</label><input class="in" id="f_note" placeholder="أي حاجة تحب تقولها"></div></div>'+
   '<div class="err" id="err"></div></div>'+
-  '<div class="sum" id="sum">'+sumHTML(b,1)+'</div>'+
+  '<div class="sum" id="sum">'+sumHTML(b,1,GOVS[0])+'</div>'+
   '<button class="btn wide" id="paybtn" onclick="placeOrder(\''+esc(b.id)+'\')">تأكيد الطلب</button>'+
   '<div class="note" style="text-align:center">هيتفتح واتساب برسالة فيها تفاصيل طلبك لصاحب الكتاب — ابعت الرسالة وخلاص.</div></div>';
 }
-function sumHTML(b,q){
-  var p=Number(b.price||0)*q;
+function sumHTML(b,q,gov){
+  var p=Number(b.price||0)*q,dl=delFee(b,gov);
   return '<div class="r"><span>'+esc(b.title)+' × '+q+'</span><span>'+money(p)+'</span></div>'+
-  '<div class="r"><span>التوصيل</span><span>'+money(DELIVERY)+'</span></div>'+
-  '<div class="r t"><span>الإجمالي</span><b>'+money(p+DELIVERY)+'</b></div>'+
+  '<div class="r"><span>التوصيل'+(gov?' — '+esc(gov):'')+'</span><span>'+money(dl)+'</span></div>'+
+  '<div class="r t"><span>الإجمالي</span><b>'+money(p+dl)+'</b></div>'+
   '<div class="cod"><span class="dot"></span>الدفع عند الاستلام — بتدفع للمندوب لما الكتاب يوصلك</div>';
+}
+function refreshSum(){
+  var id=location.hash.split("/")[2],b=BOOKS.filter(function(x){return x.id===id})[0],s=document.getElementById("sum");
+  var g=document.getElementById("f_gov");
+  if(b&&s)s.innerHTML=sumHTML(b,S.qty,g?g.value:"");
 }
 function qtyStep(n){
   S.qty=Math.max(1,Math.min(20,S.qty+n));
   var q=document.getElementById("qtyv");if(q)q.textContent=S.qty;
-  var id=location.hash.split("/")[2],b=BOOKS.filter(function(x){return x.id===id})[0],s=document.getElementById("sum");
-  if(b&&s)s.innerHTML=sumHTML(b,S.qty);
+  refreshSum();
 }
 function val(id){var e=document.getElementById(id);return e?String(e.value||"").trim():""}
 function orderCode(){var t=Date.now().toString().slice(-4);var r=Math.floor(Math.random()*90);return "DL-"+t+("0"+r).slice(-2)}
@@ -455,16 +468,19 @@ async function placeOrder(id){
   if(addr.length<8)return bad("اكتب العنوان بالتفصيل");
   err.classList.remove("on");
   var btn=document.getElementById("paybtn");btn.disabled=true;btn.textContent="بيتسجل…";
-  var q=S.qty,total=Number(b.price||0)*q+DELIVERY,code=orderCode();
+  var q=S.qty,dl=delFee(b,gov),total=Number(b.price||0)*q+dl,code=orderCode();
   try{
     await db.collection("orders").add({code:code,bookId:b.id,bookTitle:b.title,ownerId:b.ownerId||"",ownerName:b.ownerName||b.publisher||"",publisher:b.publisher||"",
-      customerId:ME.uid,customerName:name,phone:phone,gov:gov,address:addr,qty:q,total:total,note:note,status:"new",createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      customerId:ME.uid,customerName:name,phone:phone,gov:gov,address:addr,qty:q,delivery:dl,total:total,note:note,status:"new",createdAt:firebase.firestore.FieldValue.serverTimestamp()});
   }catch(e){btn.disabled=false;btn.textContent="تأكيد الطلب";return bad("مش قادر أسجل الطلب: "+(e.message||""))}
   if(!P.phone){try{db.collection("users").doc(ME.uid).update({phone:phone})}catch(e){}}
-  var wa=String(b.ownerPhone||CFG.founderPhone||"").replace(/[^0-9]/g,"");
-  var lines=["طلب جديد من دليلك للكتب","رقم الطلب: "+code,"","الكتاب: "+b.title,(b.author?"المؤلف: "+b.author:""),(b.publisher?"المبادرة: "+b.publisher:""),"الكمية: "+q,"السعر: "+money(Number(b.price||0)*q),"التوصيل: "+money(DELIVERY),"الإجمالي: "+money(total),"","الاسم: "+name,"الموبايل: "+phone,"المحافظة: "+gov,"العنوان: "+addr,(note?"ملاحظات: "+note:"")].filter(function(x){return x!==""}).join("\n");
+  var ownerWa=String(b.ownerPhone||"").replace(/[^0-9]/g,"");
+  var founderWa=String(CFG.founderPhone||"").replace(/[^0-9]/g,"");
+  var noOwnerPhone=!ownerWa;
+  var wa=ownerWa||founderWa;
+  var lines=["طلب جديد من دليلك للكتب","رقم الطلب: "+code,"","الكتاب: "+b.title,(b.author?"المؤلف: "+b.author:""),(b.publisher?"المبادرة: "+b.publisher:""),"الكمية: "+q,"السعر: "+money(Number(b.price||0)*q),"التوصيل ("+gov+"): "+money(dl),"الإجمالي: "+money(total),"","الاسم: "+name,"الموبايل: "+phone,"المحافظة: "+gov,"العنوان: "+addr,(note?"ملاحظات: "+note:""),(noOwnerPhone?"(رقم واتساب صاحب الكتاب مش متسجل — الرجاء تبليغه)":"")].filter(function(x){return x!==""}).join("\n");
   var url="https://wa.me/"+wa+"?text="+encodeURIComponent(lines);
-  S.order={code:code,book:b.title,publisher:b.publisher||"",qty:q,total:total,gov:gov,url:url,msg:lines,at:Date.now()};
+  S.order={code:code,book:b.title,publisher:b.publisher||"",qty:q,total:total,delivery:dl,gov:gov,url:url,msg:lines,at:Date.now(),ownerName:b.ownerName||b.publisher||"",noOwnerPhone:noOwnerPhone};
   window.open(url,"_blank");
   go("#/done");
 }
@@ -570,10 +586,59 @@ async function viewOwner(){
   var tab=S.otab||"books";
   var head=header()+'<div class="wrap"><div class="topbar"><button class="back" onclick="go(\'#/account\')">›</button><div class="crumb">'+esc(P.initiative&&P.initiative.name||P.name||"لوحتي")+'</div><span class="badge '+(subActive()?"b-ok":"b-off")+'">'+subText()+'</span></div>'+
   '<div class="tabs">'+
-  ['books','orders','sub'].map(function(k){return '<button class="tab '+(tab===k?"on":"")+'" onclick="S.otab=\''+k+'\';render()">'+(k==="books"?"كتبي":k==="orders"?"الأوردرات":"الاشتراك")+'</button>'}).join("")+'</div>';
+  ['books','orders','del','sub'].map(function(k){return '<button class="tab '+(tab===k?"on":"")+'" onclick="S.otab=\''+k+'\';render()">'+(k==="books"?"كتبي":k==="orders"?"الأوردرات":k==="del"?"التوصيل":"الاشتراك")+'</button>'}).join("")+'</div>';
   if(tab==="books")return head+await ownerBooks()+'</div>'+footer();
   if(tab==="orders")return head+await ownerOrders()+'</div>'+footer();
+  if(tab==="del")return head+await ownerDelivery()+'</div>'+footer();
   return head+await ownerSub()+'</div>'+footer();
+}
+async function ownerDelivery(){
+  if(!STORE.loaded)await loadStore();
+  var d=(P&&P.delivery)||{};
+  var def=(d.def!=null&&d.def!=="")?Number(d.def):STORE.deliveryDefault;
+  if(!isFinite(def)||def<0)def=DEF_DELIVERY;
+  var gov=d.gov||{};
+  var rows=GOVS.map(function(g,i){var v=(gov[g]!=null?gov[g]:"");return '<div class="gvrow"><label>'+esc(g)+'</label><input class="in" id="dg_'+i+'" inputmode="numeric" value="'+esc(v)+'" placeholder="'+def+'"></div>'}).join("");
+  return '<div class="panel"><h3>أسعار التوصيل</h3>'+
+  '<div class="muted" style="margin-bottom:10px">حدد سعر التوصيل لكل محافظة عندك. أي محافظة تسيبها فاضية بتاخد السعر الافتراضي. الافتراضي الحالي للمتجر: '+money(STORE.deliveryDefault)+'.</div>'+
+  '<div class="fld"><label>السعر الافتراضي (ج.م)</label><input class="in" id="d_def" inputmode="numeric" value="'+def+'"></div>'+
+  '<div class="gvgrid">'+rows+'</div>'+
+  '<button class="btn wide" style="margin-top:14px" onclick="saveDelivery()">حفظ الأسعار</button>'+
+  '<div class="note">الأسعار دي هي اللي العميل بيشوفها في إتمام الطلب على كتبك.</div></div>';
+}
+async function writeDelivery(uid,map){
+  await db.collection("users").doc(uid).update({delivery:map});
+  var q=await db.collection("books").where("ownerId","==",uid).get(),batch=db.batch(),n=0;
+  q.forEach(function(d){batch.update(db.collection("books").doc(d.id),{delivery:map});n++});
+  if(n)await batch.commit();
+}
+async function saveDelivery(){
+  var def=Number(val("d_def"));
+  if(!(isFinite(def)&&def>=0))return toast("اكتب سعر افتراضي صحيح");
+  var gov={},i,g,n;
+  for(i=0;i<GOVS.length;i++){
+    g=GOVS[i];var raw=val("dg_"+i);
+    if(raw!==""){n=Number(raw);if(!(isFinite(n)&&n>=0))return toast("سعر غير صحيح: "+g);gov[g]=n}
+  }
+  try{await writeDelivery(ME.uid,{def:def,gov:gov});P.delivery={def:def,gov:gov};toast("الأسعار اتحفظت ✓");render()}
+  catch(e){toast("مش قادر أحفظ: "+(e.message||""))}
+}
+async function saveStoreDefault(){
+  var v=Number(val("st_def"));
+  if(!(isFinite(v)&&v>=0))return toast("اكتب سعر صحيح");
+  try{
+    await db.collection("config").doc("store").set({deliveryDefault:v,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+    STORE.deliveryDefault=v;toast("اتحفظ ✓");render();
+  }catch(e){toast("مش قادر أحفظ: "+(e.message||""))}
+}
+async function founderSetDelivery(uid){
+  var v=Number(val("fd_"+uid));
+  if(!(isFinite(v)&&v>=0))return toast("اكتب سعر صحيح");
+  try{
+    var d=await db.collection("users").doc(uid).get(),cur=((d.data()||{}).delivery)||{};
+    await writeDelivery(uid,{def:v,gov:cur.gov||{}});
+    toast("اتحفظ ✓");render();
+  }catch(e){toast("مش قادر: "+(e.message||""))}
 }
 async function ownerBooks(){
   var q=await db.collection("books").where("ownerId","==",ME.uid).get(),list=[];
@@ -654,8 +719,10 @@ async function saveBook(id){
   if(f){try{cover=await readImage(f,900)}catch(e){return toast("مشكلة في الصورة")}}
   var pub=isFounder()?val("m_pub"):((P.initiative&&P.initiative.name)||"");
   var data={title:t,author:val("m_author"),publisher:pub||"كتب",price:pr,desc:val("m_desc"),pages:val("m_pages"),edition:val("m_edition"),cover:cover,
-    ownerId:ME.uid,ownerName:P.name||"",ownerPhone:(P.initiative&&P.initiative.whatsapp)||"",active:true,
+    ownerId:ME.uid,ownerName:P.name||"",ownerPhone:(P.initiative&&P.initiative.whatsapp)||P.phone||"",active:true,
+
     subUntil:(P.subUntil&&P.subUntil.toDate)?P.subUntil:FAR(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
+  if(P.delivery&&P.delivery.def!=null)data.delivery=P.delivery;
   try{
     if(id){await db.collection("books").doc(id).update(data);toast("اتحفظ ✓")}
     else{data.createdAt=firebase.firestore.FieldValue.serverTimestamp();await db.collection("books").add(data);toast("اتضاف ✓")}
@@ -675,7 +742,7 @@ async function viewFounder(){
   var pend=users.filter(function(u){return u.initiative&&u.initiative.status==="pending"});
   var head=header()+'<div class="wrap"><div class="topbar"><button class="back" onclick="go(\'#/account\')">›</button><div class="crumb">لوحة الإدارة</div><span class="badge b-ind">'+users.length+' حساب</span></div>'+
   '<div class="stat"><div><b>'+users.length+'</b><span>حسابات</span></div><div><b>'+owners.length+'</b><span>مبادرات</span></div><div><b>'+BOOKS.length+'</b><span>كتب</span></div><div><b>'+pend.length+'</b><span>طلبات</span></div></div>'+
-  '<div class="tabs">'+[["accounts","الحسابات"],["init","المبادرات"],["orders","الأوردرات"],["subs","الاشتراكات"]].map(function(x){return '<button class="tab '+(tab===x[0]?"on":"")+'" onclick="S.ftab=\''+x[0]+'\';render()">'+x[1]+'</button>'}).join("")+'</div>';
+  '<div class="tabs">'+[["accounts","الحسابات"],["init","المبادرات"],["orders","الأوردرات"],["subs","الاشتراكات"],["set","إعدادات"]].map(function(x){return '<button class="tab '+(tab===x[0]?"on":"")+'" onclick="S.ftab=\''+x[0]+'\';render()">'+x[1]+'</button>'}).join("")+'</div>';
   if(tab==="accounts"){
     return head+'<div class="panel"><h3>كل الحسابات</h3>'+(usersErr?'<div class="warn">مش قادر أقرأ الحسابات: '+esc(usersErr)+'</div>':'')+users.map(function(u){
       return '<div class="li"><div class="main"><b>'+esc(u.name||"من غير اسم")+'</b><span>'+esc(u.email||"")+' · '+roleName(u.role)+' · '+(u.status==="blocked"?"موقوف":"شغال")+'</span></div>'+
@@ -686,16 +753,28 @@ async function viewFounder(){
   if(tab==="init"){
     var rows=users.filter(function(u){return u.initiative&&u.initiative.name}).map(function(u){
       var st=(u.initiative.status||"pending");
-      return '<div class="li"><div class="main"><b>'+esc(u.initiative.name)+'</b><span>'+esc(u.name||"")+' · '+esc(u.initiative.whatsapp||"")+' · '+(st==="pending"?"مستني موافقة":"مقبول")+'</span></div>'+
-      '<div class="acts">'+(st==="pending"?'<button class="sbtn ok" onclick="approveInit(\''+esc(u.id)+'\')">موافقة</button>':'<span class="badge b-ok">شغال</span>')+'</div></div>';
+      var dd=((u.delivery||{}).def!=null)?(u.delivery||{}).def:DEF_DELIVERY;
+      var nov=Object.keys(((u.delivery||{}).gov)||{}).length;
+      return '<div class="li"><div class="main"><b>'+esc(u.initiative.name)+'</b><span>'+esc(u.name||"")+' · '+esc(u.initiative.whatsapp||"")+' · '+(st==="pending"?"مستني موافقة":"مقبول")+'</span><span>توصيل: '+money(dd)+' افتراضي'+(nov?' · '+nov+' بسعر خاص':'')+'</span></div>'+
+      '<div class="acts">'+(st==="pending"?'<button class="sbtn ok" onclick="approveInit(\''+esc(u.id)+'\')">موافقة</button>':'<span class="badge b-ok">شغال</span>')+
+      '<input class="sbtn" id="fd_'+esc(u.id)+'" inputmode="numeric" value="'+dd+'" style="width:64px;text-align:center" title="سعر التوصيل الافتراضي">'+
+      '<button class="sbtn" onclick="founderSetDelivery(\''+esc(u.id)+'\')">حفظ</button></div></div>';
     }).join("");
     return head+'<div class="panel"><h3>المبادرات</h3>'+(rows||'<div class="muted">مفيش مبادرات لسه.</div>')+'</div></div>'+footer();
+  }
+  if(tab==="set"){
+    if(!STORE.loaded)await loadStore();
+    return head+'<div class="panel"><h3>إعدادات المتجر</h3>'+
+    '<div class="muted" style="margin-bottom:10px">سعر التوصيل الافتراضي بيتستخدم لأي مبادرة لسه محددتش أسعارها.</div>'+
+    '<div class="fld"><label>سعر التوصيل الافتراضي (ج.م)</label><input class="in" id="st_def" inputmode="numeric" value="'+STORE.deliveryDefault+'"></div>'+
+    '<button class="btn wide" style="margin-top:12px" onclick="saveStoreDefault()">حفظ</button>'+
+    '<div class="note">كل مبادرة بتحدد أسعارها لكل محافظة من تاب «التوصيل» في لوحتها، واللي مش محدد بياخد السعر ده.</div></div></div>'+footer();
   }
   if(tab==="orders"){
     try{var oq=await db.collection("orders").get();oq.forEach(function(d){var o=d.data();o.id=d.id;orders.push(o)})}catch(e){}
     orders.sort(function(a,b){return ((b.createdAt&&b.createdAt.seconds)||0)-((a.createdAt&&a.createdAt.seconds)||0)});
     var list=orders.length?orders.slice(0,80).map(function(o){
-      return '<div class="li"><div class="main"><b>'+esc(o.bookTitle)+' · '+money(o.total)+'</b><span>'+esc(o.code)+' · '+esc(o.customerName)+' · '+esc(o.phone)+' · '+esc(o.gov)+'</span><span>'+esc(o.ownerName||"")+' · '+statusName(o.status)+'</span></div><span class="badge '+(o.status==="delivered"?"b-ok":"b-wait")+'">'+statusName(o.status)+'</span></div>';
+      return '<div class="li"><div class="main"><b>'+esc(o.bookTitle)+' · '+money(o.total)+'</b><span>'+esc(o.code)+' · '+esc(o.customerName)+' · '+esc(o.phone)+' · '+esc(o.gov)+'</span><span>'+esc(o.publisher||o.ownerName||"")+' · توصيل '+(o.delivery!=null?money(o.delivery):'—')+' · '+statusName(o.status)+'</span></div><span class="badge '+(o.status==="delivered"?"b-ok":"b-wait")+'">'+statusName(o.status)+'</span></div>';
     }).join(""):'<div class="muted">مفيش أوردرات لسه.</div>';
     return head+'<div class="panel"><h3>كل الأوردرات ('+orders.length+')</h3>'+list+'</div></div>'+footer();
   }
