@@ -727,7 +727,7 @@ async function approveSub(id,uid,months){
   }catch(e){toast("مش قادر: "+(e.message||""))}
 }
 async function rejectSub(id){try{await db.collection("subs").doc(id).update({status:"rejected"});toast("اترفض");render()}catch(e){toast("مش قادر")}}
-if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(function(){})}
+if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(r){try{r.update()}catch(e){}if(r.waiting)try{r.waiting.postMessage("SKIP_WAITING")}catch(e){}}).catch(function(){})}
 window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();deferred=e;S.canInstall=true;if(S.view==="home"||S.view==="account")render()});
 window.addEventListener("appinstalled",function(){deferred=null;S.canInstall=false;toast("اتثبت على الشاشة ✓");render()});
 boot();
