@@ -217,9 +217,16 @@ footer a{color:var(--ind);font-weight:700}
 .instbar .itxt span{display:block;font-size:11px;color:#6b6a86;margin-top:2px;line-height:1.5}
 .instbar .ibtn{border:0;background:linear-gradient(135deg,#5b4bdb,#8a6cf0);color:#fff;font-family:inherit;font-weight:700;font-size:12.5px;padding:9px 16px;border-radius:20px;cursor:pointer;white-space:nowrap}
 .instbar .ix{border:0;background:transparent;color:#8b88a8;font-size:20px;line-height:1;padding:0 2px;cursor:pointer}
+.upbar{position:sticky;top:0;z-index:70;display:flex;align-items:center;gap:10px;padding:calc(11px + env(safe-area-inset-top)) 14px 11px;background:linear-gradient(135deg,#5b4bdb,#8a6cf0);color:#fff;font-size:12.5px;box-shadow:0 4px 14px rgba(91,75,219,.22)}
+.upbar[hidden]{display:none}
+.upbar .utxt{flex:1;min-width:0;font-weight:700;line-height:1.45}
+.upbar .ubtn{border:0;background:#fff;color:#4a3bc4;font-family:inherit;font-weight:700;font-size:12.5px;padding:8px 16px;border-radius:20px;cursor:pointer;white-space:nowrap}
+.upbar .ubtn[disabled]{opacity:.7}
+.upbar .ux{border:0;background:transparent;color:#fff;opacity:.85;font-size:20px;line-height:1;padding:0 2px;cursor:pointer}
 </style>
 </head>
 <body>
+<div class="upbar" id="upbar" hidden><span class="utxt">فيه نسخة جديدة من التطبيق</span><button class="ubtn" type="button" onclick="applyUpdate()">تحديث</button><button class="ux" type="button" onclick="dismissUpdate()" aria-label="إغلاق">×</button></div>
 <div id="app"></div>
 <div id="modal"></div>
 <div class="toast" id="toast"></div>
@@ -241,6 +248,7 @@ window.FIREBASE_CONFIG={
 <script>
 'use strict';
 var CFG=window.FIREBASE_CONFIG||{};
+var APP_VERSION="2026-12-24.2";
 var DEF_DELIVERY=35,CUR="ج.م";
 var STORE={deliveryDefault:DEF_DELIVERY,loaded:false};
 async function loadStore(){try{var d=await db.collection("config").doc("store").get();if(d.exists){var v=(d.data()||{}).deliveryDefault;if(v!=null&&isFinite(Number(v)))STORE.deliveryDefault=Number(v)}}catch(e){}STORE.loaded=true;return STORE}
@@ -826,6 +834,46 @@ async function approveSub(id,uid,months){
 }
 async function rejectSub(id){try{await db.collection("subs").doc(id).update({status:"rejected"});toast("اترفض");render()}catch(e){toast("مش قادر")}}
 if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(r){try{r.update()}catch(e){}if(r.waiting)try{r.waiting.postMessage("SKIP_WAITING")}catch(e){}}).catch(function(){})}
+/* ===== التنبيه بوجود نسخة جديدة ===== */
+var UPD={busy:false,v:"",last:0,timer:null,skipKey:"dlk_upd_skip"};
+function updSkipped(){try{return localStorage.getItem(UPD.skipKey)||""}catch(e){return ""}}
+function updUrl(){try{var u=new URL("index.html",location.href);u.searchParams.set("v",String(Date.now()));return u.href}catch(e){return "index.html?v="+Date.now()}}
+function showUpd(v){UPD.v=v;var b=document.getElementById("upbar");if(!b)return;b.hidden=false}
+function hideUpd(){UPD.v="";var b=document.getElementById("upbar");if(b)b.hidden=true}
+function dismissUpdate(){try{localStorage.setItem(UPD.skipKey,UPD.v||"1")}catch(e){}hideUpd()}
+async function checkUpdate(){
+  if(UPD.busy||!navigator.onLine)return;
+  UPD.busy=true;UPD.last=Date.now();
+  try{
+    var r=await fetch(updUrl(),{cache:"no-store",credentials:"same-origin"});
+    if(!r.ok){UPD.busy=false;return}
+    var t=await r.text();UPD.busy=false;
+    var m=t.match(/APP_VERSION\s*=\s*["']([^"']+)["']/);
+    if(!m)return;
+    if(m[1]===APP_VERSION){hideUpd();return}
+    if(updSkipped()===m[1])return;
+    showUpd(m[1]);
+  }catch(e){UPD.busy=false}
+}
+async function applyUpdate(){
+  if(!navigator.onLine){if(typeof toast==="function")toast("محتاج نت عشان التحديث");return}
+  var b=document.querySelector("#upbar .ubtn");
+  if(b){b.textContent="بيتحدّث…";b.disabled=true}
+  try{if(window.caches){var ks=await caches.keys();await Promise.all(ks.map(function(k){return caches.delete(k)}))}}catch(e){}
+  try{if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){var rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(function(r){return r.unregister()}))}}catch(e){}
+  try{localStorage.removeItem(UPD.skipKey)}catch(e){}
+  var base=location.href.split("#")[0].split("?")[0];
+  location.replace(base+"?u="+Date.now());
+}
+function initUpdateWatch(){
+  setTimeout(function(){checkUpdate()},6000);
+  document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible"&&Date.now()-UPD.last>60000)checkUpdate()});
+  window.addEventListener("focus",function(){if(Date.now()-UPD.last>60000)checkUpdate()});
+  window.addEventListener("online",function(){checkUpdate()});
+  UPD.timer=setInterval(function(){if(document.visibilityState==="visible")checkUpdate()},300000);
+}
+initUpdateWatch();
+
 window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();deferred=e;S.canInstall=true;if(S.view==="home"||S.view==="account")render()});
 window.addEventListener("appinstalled",function(){deferred=null;S.canInstall=false;toast("اتثبت على الشاشة ✓");render()});
 boot();
